@@ -19973,6 +19973,609 @@ function ksKPdf(share) {
   setTimeout(() => window.print(), 180);
 }
 
+/* ═══════════ Sunum Raporu (PowerPoint + PDF) · Kıyas & Dağılım ═══════════ */
+const KSS = {
+  pptx: 'https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js',
+  jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  h2c: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+  navy: '0D2B46', blue: '378ADD', mid: '6FA0D6', light: '9FB3C8', amb: 'E09000', ink: '1F2937', grey: '6B7280', line: 'D1D5DB',
+  font: "Calibri, Carlito, 'Segoe UI', Roboto, Arial, sans-serif",
+  BOL: [['kapsam', 'Kapsam ve tanımlar'], ['ozet', 'Dönem göstergeleri ve özet'], ['tablo', 'Yıllık kıyas tablosu'], ['kazakayip', 'Kaza sayısı ve kayıp gün grafikleri'], ['oran', 'Kaza Sıklık · Ağırlık · Sıklık Hızı grafikleri'],
+    ['yilkat', 'Yıllara göre kategori kıyası'], ['pareto', 'Pareto analizleri (80/20)'], ['zaman', 'Zaman analizi'], ['yer', 'Yer analizi'], ['kisi', 'Kazazede profili'], ['siddet', 'Şiddet ve risk türü'], ['bulgu', 'Öne çıkan bulgular']],
+  PAL: ['0D2B46', '378ADD', 'E09000', '1F6BB8', '6B7280', '6FA0D6', '9A5B00', '2E7D6B']
+};
+const ksSun = {yil: new Set(), bol: null, kat: null, par: null, firma: '', haz: '', busy: false, model: null, blobs: {}, items: {}};
+function ksSunYukle() {
+  try {
+    const o = JSON.parse(localStorage.getItem('ksSunAyar') || '{}');
+    if (!ksSun.bol) ksSun.bol = new Set(Array.isArray(o.bol) ? o.bol : KSS.BOL.map(b => b[0]));
+    if (!ksSun.kat) ksSun.kat = new Set(Array.isArray(o.kat) ? o.kat : ['ay', 'vardiya', 'bolum']);
+    if (!ksSun.par) ksSun.par = new Set(Array.isArray(o.par) ? o.par : ['tip', 'bolum', 'bolge']);
+    if (typeof o.firma === 'string') ksSun.firma = o.firma;
+    if (typeof o.haz === 'string') ksSun.haz = o.haz;
+  } catch (e) {}
+  if (!ksSun.bol) ksSun.bol = new Set(KSS.BOL.map(b => b[0]));
+  if (!ksSun.kat) ksSun.kat = new Set(['ay', 'vardiya', 'bolum']);
+  if (!ksSun.par) ksSun.par = new Set(['tip', 'bolum', 'bolge']);
+}
+function ksSunKaydet() {
+  try { localStorage.setItem('ksSunAyar', JSON.stringify({firma: ksSun.firma, haz: ksSun.haz, bol: [...ksSun.bol], kat: [...ksSun.kat], par: [...ksSun.par]})); } catch (e) {}
+}
+function ksSunLib(url, ok) {
+  return new Promise((res, rej) => {
+    try { if (ok()) return res(); } catch (e) {}
+    const s = document.createElement('script'); s.src = url;
+    s.onload = () => { try { ok() ? res() : rej(new Error('lib')); } catch (e) { rej(e); } };
+    s.onerror = () => rej(new Error('lib'));
+    document.head.appendChild(s);
+  });
+}
+const ksSunTik = () => new Promise(r => setTimeout(r, 0));
+const ksSunN = (v, d) => Number.isFinite(v) ? v.toLocaleString('tr-TR', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}) : '—';
+const ksSunChg = (a, b) => { if (!Number.isFinite(a) || !Number.isFinite(b) || a === 0) return ''; const v = Math.round((b - a) * 100 / a); return (v < 0 ? '−' : v > 0 ? '+' : '') + '%' + Math.abs(v); };
+const ksSunPct = (v, t) => t > 0 ? '%' + Math.round(v * 100 / t) : '—';
+function ksSunYilRenk(i, n) {
+  if (n <= 1) return KSS.blue;
+  if (i === n - 1) return KSS.amb;
+  const pal = [KSS.light, KSS.mid, KSS.blue, '1F6BB8', KSS.navy], m = Math.max(1, n - 2);
+  return pal[Math.min(pal.length - 1, Math.round(i * (pal.length - 1) / m))];
+}
+function ksSunWrap(l, n) {
+  l = String(l == null ? '' : l); if (l.length <= n) return l;
+  const out = []; let cur = '';
+  l.split(/\s+/).forEach(w => { if (cur && (cur + ' ' + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; });
+  if (cur) out.push(cur);
+  return out.length > 1 ? out : l;
+}
+function ksSunAd(s) { return String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim(); }
+
+/* ───────── veri → slayt modeli ───────── */
+function ksSunPairs(labels, vals, o) {
+  o = o || {};
+  let p = labels.map((l, i) => [l, vals[i] || 0]);
+  if (o.sifirsiz) p = p.filter(x => x[1] > 0);
+  if (o.sirala) p = p.map((x, i) => [x[0], x[1], i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => [x[0], x[1]]);
+  if (o.cap && p.length > o.cap) { const rest = p.slice(o.cap - 1); p = p.slice(0, o.cap - 1); p.push(['Diğer (' + rest.length + ')', rest.reduce((t, x) => t + x[1], 0)]); }
+  return p;
+}
+function ksSunHl(vals, hi, lo) { const m = Math.max(0, ...vals); return vals.map(v => (v === m && m > 0) ? hi : lo); }
+function ksSunSpecCol(labels, vals, o) {
+  o = o || {};
+  return Object.assign({k: o.yatay ? 'bar' : 'col', labels, vals, colors: ksSunHl(vals, KSS.navy, KSS.blue), axis: o.axis || 'Adet', fmt: o.fmt || 'int'}, o.ek || {});
+}
+function ksSunSpecDist(d, o) {
+  o = o || {};
+  const sabit = !!o.sabit;
+  const p = ksSunPairs(d.labels, d.vals, sabit ? {} : {sirala: true, sifirsiz: true, cap: o.cap || 10});
+  if (!p.some(x => x[1] > 0)) return null;
+  return ksSunSpecCol(p.map(x => x[0]), p.map(x => x[1]), {yatay: !!o.yatay});
+}
+function ksSunSpecDonut(labels, vals, colors) {
+  const p = labels.map((l, i) => [l, vals[i] || 0]).filter(x => x[1] > 0);
+  if (!p.length) return null;
+  const tot = p.reduce((t, x) => t + x[1], 0);
+  return {k: 'donut', labels: p.map(x => x[0] + ' (' + x[1] + ')'), vals: p.map(x => x[1]), colors: colors || KSS.PAL.slice(0, p.length), tot};
+}
+function ksSunSpecPareto(labels, vals) {
+  let p = ksSunPairs(labels, vals, {sirala: true, sifirsiz: true, cap: 12});
+  const tot = p.reduce((t, x) => t + x[1], 0); if (!tot) return null;
+  let c = 0; const cum = p.map(x => { c += x[1]; return Math.round(c * 1000 / tot) / 10; });
+  let kk = cum.findIndex(v => v >= 80) + 1; if (!kk) kk = p.length;
+  return {k: 'pareto', labels: p.map(x => x[0]), vals: p.map(x => x[1]), cum, kk, tot, top: p.slice(0, kk).map(x => x[0])};
+}
+function ksSunSlide(title, sub, kaynak) { return {title, sub: sub || '', kaynak: kaynak || '', els: []}; }
+function ksSunGrid(sl, items) {
+  const n = items.length, gap = .3, W = 12.13, w = (W - gap * (n - 1)) / n;
+  items.forEach((it, i) => {
+    const x = .6 + i * (w + gap);
+    sl.els.push({t: 'text', x, y: 1.62, w, h: .32, txt: it.title, size: 13, bold: true, color: KSS.ink});
+    sl.els.push({t: 'chart', x, y: 1.98, w, h: 4.42, spec: it.spec});
+  });
+}
+function ksSunTabloEl(x, y, w, colW, head, rows, o) {
+  o = o || {};
+  return {t: 'table', x, y, w, colW, head, rows, size: o.size || 12, rowH: o.rowH || .45, hdH: o.hdH || o.rowH || .45, al: o.al || [], boldCol0: o.boldCol0 !== false, hl: o.hl == null ? -1 : o.hl, bold: o.bold || []};
+}
+
+function ksSunModel() {
+  const fab = document.getElementById('ks-f-fab')?.value || 'tumu';
+  const period = document.getElementById('ks-f-yil')?.value || 'ytd';
+  const fabLabel = ksSun.firma.trim() || document.getElementById('ks-f-fab')?.selectedOptions?.[0]?.text || 'Tüm Fabrikalar';
+  const periodLabel = ksPeriodLabel(period);
+  const turLabel = (typeof ksFTur !== 'undefined' && ksFTur) ? (document.getElementById('ks-f-tur-select')?.selectedOptions?.[0]?.text || '') : '';
+  const liste = kazaStatsFiltrele();
+  const satirAll = ksKYilSatirlari(fab);
+  const satir = satirAll.filter(r => ksSun.yil.has(r.y));
+  const yy = satir.map(r => r.y);
+  const y1 = yy[0], yN = yy[yy.length - 1], cy = String(new Date().getFullYear());
+  const yAralik = yy.length ? (yy.length === 1 ? y1 : (yy.every((y, i) => i === 0 || +y === +yy[i - 1] + 1) ? y1 + ' – ' + yN : yy.join(', '))) : '—';
+  const on = k => ksSun.bol.has(k);
+  const D = ksKDagilimlar(liste), dag = {}; [].concat(D.zaman, D.yer, D.kisi, D.siddet).forEach(d => { dag[d.key] = d; });
+  const m = kazaOranMetrikleri(liste, period);
+  const slides = [], atla = [];
+  const kaynakTemel = 'Kaynak: İSG Yönetim & Performans · Kaza / Olay kayıtları';
+  const ytdNot = yN === cy ? cy + ' yılı yılbaşından bugüne (YTD) verisidir; ' : '';
+  const kısaltma = 'KS: Kaza Sıklık · KA: Kaza Ağırlık · SH: Sıklık Hızı';
+  const add = (id, sl) => { sl.id = id; slides.push(sl); };
+  const yilGerek = ad => { if (!yy.length) { atla.push(ad + ' (yıl seçilmedi / yıl verisi yok)'); return false; } return true; };
+  const ilkSon = key => { const f = satir.filter(r => Number.isFinite(r[key])); return f.length >= 2 ? [f[0], f[f.length - 1]] : null; };
+
+  // kapak
+  const kp = ksSunSlide('Kaza ve Olay Kıyas & Dağılım Raporu', '', ''); kp.kapak = true;
+  kp.rows = [['Tesis', fabLabel], ['Kıyaslanan yıllar', yAralik + (yN === cy && yy.length ? ' (YTD)' : '')], ['Dağılım dönemi', periodLabel + (turLabel ? ' · ' + turLabel : '')]];
+  if (ksSun.haz.trim()) kp.rows.push(['Hazırlayan', ksSun.haz.trim()]);
+  kp.rows.push(['Rapor tarihi', new Date().toLocaleDateString('tr-TR')]);
+  add('kapak', kp);
+
+  // kapsam
+  if (on('kapsam') && yilGerek('Kapsam ve tanımlar')) {
+    const sl = ksSunSlide('Rapor kapsamı ve göstergelerin tanımı', 'Kıyaslanacak yıllar rapor hazırlanırken seçilir; seçilmeyen yıllar hiçbir grafikte yer almaz', kaynakTemel);
+    const n = satirAll.length, rh = Math.min(.42, 4.4 / (n + 1));
+    sl.els.push(ksSunTabloEl(.6, 1.75, 5.6, [1.2, 3.0, 1.4], ['Yıl', 'Kayıt kaynağı', 'Rapora'], satirAll.map(r => [r.y, r.kaynak === 'gecmis' ? 'Geçmiş yıl özeti' : (r.y === cy ? 'Uygulama kayıtları (YTD)' : 'Uygulama kayıtları'), ksSun.yil.has(r.y) ? 'Dahil' : 'Hariç']), {size: n > 9 ? 11 : 12, rowH: rh, al: ['left', 'left', 'center'], bold: satirAll.map(r => ksSun.yil.has(r.y))}));
+    sl.els.push({t: 'text', x: .6, y: 1.75 + rh * (n + 1) + .15, w: 5.6, h: .6, txt: 'Seçilen yıllar: ' + yAralik + (satirAll.length > yy.length ? '. Diğer yıllar bu raporda gösterilmez.' : '.'), size: 12, color: KSS.grey});
+    const hizTan = m.calisanKaynak === 'ort' ? 'Kaza sayısı ÷ (ortalama çalışan × geçen ay sayısı)' : 'Kaza sayısı ÷ dönemdeki aylık çalışan sayıları toplamı';
+    sl.els.push(ksSunTabloEl(6.7, 1.75, 6.03, [2.1, 3.93], ['Kısaltma / gösterge', 'Tanım'], [['Kaza Sıklık (KS)', 'Kaza sayısı × 1.000.000 ÷ çalışma saati'], ['Kaza Ağırlık (KA)', 'Kayıp iş günü × 1.000.000 ÷ çalışma saati'], ['Sıklık Hızı (SH)', hizTan], ['YTD', 'Yılbaşından rapor tarihine kadar (kümülatif)'], ['Pareto (80/20)', 'Olayların %80’ini oluşturan en az sayıdaki kategori']], {rowH: .52, al: ['left', 'left']}));
+    add('kapsam', sl);
+  }
+
+  // dönem göstergeleri + özet
+  if (on('ozet')) {
+    const sl = ksSunSlide(periodLabel + ' döneminde ' + (m.kazaSay || 0) + ' kaza, ' + (m.kayipGun || 0) + ' kayıp gün', 'Dönem göstergeleri' + (turLabel ? ' · ' + turLabel : ''), kaynakTemel + ' · ' + kısaltma + (m.calisanKaynak === 'ort' ? ' · SH: dönemde aylık çalışan girilmediği için ortalama çalışan × ay kullanıldı' : ''));
+    sl.els.push(ksSunTabloEl(.6, 1.8, 12.13, [1.6, 1.8, 2.3, 2.1, 2.2, 2.13], ['Kaza', 'Kayıp gün', 'Çalışma saati', 'Kaza Sıklık (KS)', 'Kaza Ağırlık (KA)', 'Sıklık Hızı (SH)'], [[String(m.kazaSay || 0), String(m.kayipGun || 0), m.saat ? m.saat.toLocaleString('tr-TR') : '—', ksSunN(m.siklik, 2), ksSunN(m.agirlik, 2), ksSunN(m.siklikHizi, 4)]], {size: 18, rowH: .8, hdH: .45, al: ['center', 'center', 'center', 'center', 'center', 'center'], boldCol0: false, bold: [true]}));
+    const items = [];
+    if (yy.length >= 2) {
+      const a = satir[0], b = satir[satir.length - 1];
+      items.push('Kaza sayısı ' + a.y + ' → ' + b.y + ': ' + a.kaza + ' → ' + b.kaza + (ksSunChg(a.kaza, b.kaza) ? ' (' + ksSunChg(a.kaza, b.kaza) + ')' : '') + '; kayıp gün ' + a.kayip + ' → ' + b.kayip + (ksSunChg(a.kayip, b.kayip) ? ' (' + ksSunChg(a.kayip, b.kayip) + ')' : '') + '.');
+      const s = ilkSon('siklik'), g = ilkSon('agirlik');
+      if (s) items.push('Kaza Sıklık ' + s[0].y + ' → ' + s[1].y + ': ' + ksSunN(s[0].siklik, 2) + ' → ' + ksSunN(s[1].siklik, 2) + ' (' + (ksSunChg(s[0].siklik, s[1].siklik) || '—') + ').');
+      if (g) items.push('Kaza Ağırlık ' + g[0].y + ' → ' + g[1].y + ': ' + ksSunN(g[0].agirlik, 2) + ' → ' + ksSunN(g[1].agirlik, 2) + ' (' + (ksSunChg(g[0].agirlik, g[1].agirlik) || '—') + ').');
+    }
+    const top = (key, ad) => { const d = dag[key]; if (!d) return null; const t = d.vals.reduce((a, b) => a + b, 0); if (!t) return null; const mx = Math.max(...d.vals); return ad + ': ' + d.labels[d.vals.indexOf(mx)] + ' (' + mx + ' kayıt, ' + ksSunPct(mx, t) + ')'; };
+    const ust = [top('gun', 'Gün'), top('vardiya', 'Vardiya'), top('bolum', 'Bölüm'), top('bolge', 'Vücut bölgesi')].filter(Boolean);
+    if (ust.length) items.push('Seçili dönemde en çok kaza — ' + ust.join(' · ') + '.');
+    if (!items.length) items.push('Karşılaştırma için en az iki yıl seçin.');
+    sl.els.push({t: 'text', x: .6, y: 3.25, w: 6, h: .35, txt: 'Özet', size: 16, bold: true, color: KSS.navy});
+    sl.els.push({t: 'bul', x: .6, y: 3.65, w: 12.13, h: 2.85, items, size: 15});
+    add('ozet', sl);
+  }
+
+  // yıllık kıyas tablosu
+  if (on('tablo') && yilGerek('Yıllık kıyas tablosu')) {
+    const sl = ksSunSlide('Yıllık kıyas · ' + yAralik, 'Seçilen yıllar için kaza, kayıp gün ve oranlar', kaynakTemel + ' · ' + ytdNot + kısaltma);
+    const rows = satir.map(r => [r.y + (r.y === cy ? ' (YTD)' : ''), String(r.kaza), String(r.kayip), ksSunN(r.siklik, 2), ksSunN(r.agirlik, 2), ksSunN(r.hiz, 4)]);
+    if (satir.length >= 2) { const a = satir[0], b = satir[satir.length - 1]; rows.push(['Değişim (' + a.y + ' → ' + b.y + ')', ksSunChg(a.kaza, b.kaza) || '—', ksSunChg(a.kayip, b.kayip) || '—', ksSunChg(a.siklik, b.siklik) || '—', ksSunChg(a.agirlik, b.agirlik) || '—', ksSunChg(a.hiz, b.hiz) || '—']); }
+    const rh = Math.min(.55, 4.4 / (rows.length + 1));
+    sl.els.push(ksSunTabloEl(.6, 1.8, 12.13, [2.9, 1.5, 1.7, 2.0, 2.1, 1.93], ['Yıl', 'Kaza', 'Kayıp gün', 'Kaza Sıklık (KS)', 'Kaza Ağırlık (KA)', 'Sıklık Hızı (SH)'], rows, {size: rows.length > 8 ? 12 : 14, rowH: rh, al: ['left', 'center', 'center', 'center', 'center', 'center'], hl: satir.length >= 2 ? rows.length - 2 : rows.length - 1, bold: rows.map((r, i) => i === rows.length - 1 && satir.length >= 2)}));
+    add('tablo', sl);
+  }
+
+  // kaza + kayıp gün
+  if (on('kazakayip') && yilGerek('Kaza sayısı ve kayıp gün')) {
+    const renk = yy.map((y, i) => ksSunYilRenk(i, yy.length));
+    const sl = ksSunSlide('Yıllara göre kaza sayısı ve kayıp gün', satir.length >= 2 ? 'Kaza: ' + satir[0].kaza + ' → ' + satir[satir.length - 1].kaza + (ksSunChg(satir[0].kaza, satir[satir.length - 1].kaza) ? ' (' + ksSunChg(satir[0].kaza, satir[satir.length - 1].kaza) + ')' : '') + ' · Kayıp gün: ' + satir[0].kayip + ' → ' + satir[satir.length - 1].kayip + (ksSunChg(satir[0].kayip, satir[satir.length - 1].kayip) ? ' (' + ksSunChg(satir[0].kayip, satir[satir.length - 1].kayip) + ')' : '') : '', kaynakTemel + (yy.length > 1 ? ' · son yıl turuncu' : '') + (ytdNot ? ' · ' + ytdNot.replace(/; $/, '') : ''));
+    ksSunGrid(sl, [{title: 'Kaza sayısı', spec: Object.assign(ksSunSpecCol(yy, satir.map(r => r.kaza)), {colors: renk, axis: 'Adet'})}, {title: 'Kayıp gün', spec: Object.assign(ksSunSpecCol(yy, satir.map(r => r.kayip)), {colors: renk, axis: 'Gün'})}]);
+    add('kazakayip', sl);
+  }
+
+  // oranlar
+  if (on('oran') && yilGerek('Oran grafikleri')) {
+    const renk = yy.map((y, i) => ksSunYilRenk(i, yy.length)), it = [];
+    const oranSpec = (key, ad, eks, fmt) => { const v = satir.map(r => Number.isFinite(r[key]) ? Math.round(r[key] * 10000) / 10000 : null); if (!v.some(x => x != null)) return; it.push({title: ad, spec: Object.assign(ksSunSpecCol(yy, v, {axis: eks, fmt}), {colors: renk})}); };
+    oranSpec('siklik', 'Kaza Sıklık Oranı (KS)', 'Kaza / milyon saat', 'dec2'); oranSpec('agirlik', 'Kaza Ağırlık Oranı (KA)', 'Gün / milyon saat', 'dec2'); oranSpec('hiz', 'Sıklık Hızı (SH)', 'Kaza / çalışan', 'dec4');
+    if (it.length) {
+      const ch = (key, k) => { const f = ilkSon(key); return f ? k + ': ' + ksSunN(f[0][key], key === 'hiz' ? 4 : 2) + ' → ' + ksSunN(f[1][key], key === 'hiz' ? 4 : 2) + (ksSunChg(f[0][key], f[1][key]) ? ' (' + ksSunChg(f[0][key], f[1][key]) + ')' : '') : ''; };
+      const sl = ksSunSlide('Kaza Sıklık, Kaza Ağırlık ve Sıklık Hızı · yıllara göre', [ch('siklik', 'KS'), ch('agirlik', 'KA'), ch('hiz', 'SH')].filter(Boolean).join(' · '), kaynakTemel + ' · KS = kaza × 10⁶ ÷ saat · KA = kayıp gün × 10⁶ ÷ saat · SH = kaza ÷ Σ aylık çalışan' + (yy.length > 1 ? ' · son yıl turuncu' : ''));
+      ksSunGrid(sl, it); add('oran', sl);
+    } else atla.push('Oran grafikleri (çalışma saati / çalışan sayısı girilmemiş)');
+  }
+
+  // yıllara göre kategori kıyası
+  const katAd = k => (KS_K_KATEGORILER.find(c => c[0] === k) || [k, k])[1];
+  const katVeri = {};
+  const katGetir = k => {
+    if (katVeri[k]) return katVeri[k];
+    const {lab, ds} = ksKYilKatVeri(k, yy, fab);
+    const sabit = !!KS_K_SABIT[k];
+    let L = lab.slice(), S = ds.map(d => d.data.slice());
+    const tot = L.map((l, i) => S.reduce((t, s) => t + (s[i] || 0), 0));
+    let full = {L: L.slice(), T: tot.slice()};
+    if (!sabit) {
+      let idx = L.map((l, i) => i).filter(i => tot[i] > 0).sort((a, b) => tot[b] - tot[a]);
+      full = {L: idx.map(i => L[i]), T: idx.map(i => tot[i])};
+      if (idx.length > 9) { const rest = idx.slice(8); idx = idx.slice(0, 8); L = idx.map(i => L[i]).concat(['Diğer (' + rest.length + ')']); S = S.map(s => idx.map(i => s[i] || 0).concat([rest.reduce((t, i) => t + (s[i] || 0), 0)])); }
+      else { const L0 = L; L = idx.map(i => L0[i]); S = S.map(s => idx.map(i => s[i] || 0)); }
+    }
+    if (k === 'ay') { const ca = yy.indexOf(cy), ay0 = new Date().getMonth(); if (ca >= 0) S[ca] = S[ca].map((v, mi) => mi > ay0 ? null : v); }
+    const T = L.map((l, i) => S.reduce((t, s) => t + (s[i] || 0), 0));
+    return (katVeri[k] = {L, S, T, full, topl: T.reduce((a, b) => a + b, 0)});
+  };
+  if (on('yilkat') && yilGerek('Yıllara göre kategori kıyası')) {
+    KS_K_KATEGORILER.filter(c => ksSun.kat.has(c[0])).forEach(c => {
+      const v = katGetir(c[0]);
+      if (!v.topl) { atla.push('Yıllara göre ' + c[1] + ' (veri yok)'); return; }
+      const mx = Math.max(...v.full.T), ix = v.full.T.indexOf(mx);
+      const sl = ksSunSlide('Yıllara göre kaza · ' + c[1], 'En yüksek toplam: ' + v.full.L[ix] + ' (' + mx + ' kaza, ' + ksSunPct(mx, v.topl) + ') · ' + yAralik, kaynakTemel + (yy.length > 1 ? ' · son yıl turuncu' : '') + ' · yalnız ilgili alanı doldurulmuş kayıtlar sayılır');
+      const line = c[0] === 'ay';
+      sl.els.push({t: 'chart', x: .6, y: 1.7, w: 12.13, h: 4.72, spec: {k: line ? 'line' : 'group', labels: v.L, series: yy.map((y, i) => ({name: y, vals: v.S[i], color: ksSunYilRenk(i, yy.length)})), axis: 'Kaza sayısı', vl: !line && v.L.length * yy.length <= 40, fmt: 'int'}});
+      add('yilkat:' + c[0], sl);
+    });
+  }
+  if (on('pareto') && yilGerek('Pareto analizleri')) {
+    KS_K_KATEGORILER.filter(c => ksSun.par.has(c[0])).forEach(c => {
+      const v = katGetir(c[0]); const sp = v.topl ? ksSunSpecPareto(v.full.L, v.full.T) : null;
+      if (!sp) { atla.push('Pareto · ' + c[1] + ' (veri yok)'); return; }
+      const sl = ksSunSlide('Pareto analizi (80/20) · ' + c[1], 'İlk ' + sp.kk + ' kategori kümülatif %' + String(sp.cum[sp.kk - 1]).replace('.', ',') + ' — ' + (sp.top.join(', ').length <= 70 ? sp.top.join(', ') : sp.top.slice(0, 2).join(', ') + ' ve ' + (sp.kk - 2) + ' kategori') + ' · ' + yAralik + ' toplamı (' + sp.tot + ' kaza)', kaynakTemel + ' · koyu sütunlar toplamın %80’ine ulaşan kategorilerdir');
+      sl.els.push({t: 'chart', x: .6, y: 1.7, w: 12.13, h: 4.72, spec: sp}); add('pareto:' + c[0], sl);
+    });
+  }
+
+  // dönem dağılımları
+  const distSlide = (id, ad, sub, charts) => {
+    const it = charts.filter(x => x.spec);
+    if (!it.length) { atla.push(ad + ' (seçili dönemde veri yok)'); return; }
+    const sl = ksSunSlide(ad, sub, kaynakTemel + ' · ' + periodLabel + ' · ' + liste.length + ' kayıt · yalnız ilgili alanı doldurulmuş kayıtlar sayılır');
+    ksSunGrid(sl, it); add(id, sl);
+  };
+  const sd = (k, o) => dag[k] ? {title: dag[k].baslik, spec: ksSunSpecDist(dag[k], o)} : {title: '', spec: null};
+  const ust = (k, ad) => { const d = dag[k]; if (!d) return ''; const t = d.vals.reduce((a, b) => a + b, 0); if (!t) return ''; const mx = Math.max(...d.vals); return ad + ': ' + d.labels[d.vals.indexOf(mx)] + ' (' + mx + ', ' + ksSunPct(mx, t) + ')'; };
+  if (on('zaman')) {
+    const v = dag.vardiya, vd = v ? ksSunSpecDonut(v.labels, v.vals) : null;
+    distSlide('zaman', 'Zaman analizi', [ust('gun', 'En yoğun gün'), ust('vardiya', 'vardiya'), ust('saat', 'vardiyanın saati')].filter(Boolean).join(' · '), [Object.assign(sd('gun', {sabit: true}), {}), {title: 'Vardiyaya göre (pay)', spec: vd}, sd('saat', {sabit: true})]);
+  }
+  if (on('yer')) distSlide('yer', 'Yer analizi', [ust('bolum', 'En çok kaza olan bölüm'), ust('bolge', 'vücut bölgesi')].filter(Boolean).join(' · '), [Object.assign(sd('bolum', {yatay: true, cap: 10}), {}), Object.assign(sd('bolge', {yatay: true, cap: 10}), {})]);
+  if (on('kisi')) distSlide('kisi', 'Kazazede profili', [ust('yas', 'Yaş'), ust('kidem', 'kıdem (yıl)'), ust('ogr', 'öğrenim')].filter(Boolean).join(' · '), [sd('yas', {sabit: true}), sd('kidem', {sabit: true}), sd('ogr', {sabit: true})]);
+  if (on('siddet')) {
+    const mm = ksSunSpecDonut(['Minör', 'Majör'], [D.minor, D.major], [KSS.blue, KSS.navy]);
+    distSlide('siddet', 'Şiddet ve risk türü', 'Minör: ' + D.minor + ' · Majör: ' + D.major + ' (majör: ciddi, uzuv kaybı veya ölüm)', [sd('siddet', {sabit: true}), {title: 'Minör / majör', spec: mm}]);
+  }
+
+  // öne çıkan bulgular
+  if (on('bulgu')) {
+    const rows = [];
+    [['gun', 'Haftanın günü'], ['vardiya', 'Vardiya'], ['saat', 'Vardiyanın saati'], ['bolum', 'Bölüm'], ['bolge', 'Vücut bölgesi'], ['yas', 'Yaş grubu'], ['kidem', 'Kıdem (yıl)'], ['ogr', 'Öğrenim'], ['siddet', 'Gerçekleşen şiddet']].forEach(([k, ad]) => {
+      const d = dag[k]; if (!d) return; const t = d.vals.reduce((a, b) => a + b, 0); if (!t) return;
+      const mx = Math.max(...d.vals), hep = d.labels.filter((l, i) => d.vals[i] === mx);
+      rows.push([ad, hep.join(' / '), String(mx), ksSunPct(mx, t), String(t)]);
+    });
+    if (rows.length) {
+      const sl = ksSunSlide('Öne çıkan bulgular', periodLabel + ' · her konuda en yüksek paya sahip kategori', kaynakTemel + ' · pay, ilgili alanı doldurulmuş kayıtlar içindeki orandır');
+      const rh = Math.min(.5, 4.4 / (rows.length + 1));
+      sl.els.push(ksSunTabloEl(.6, 1.8, 12.13, [2.7, 4.4, 1.5, 1.7, 1.83], ['Konu', 'Öne çıkan kategori', 'Kayıt', 'Pay', 'Dağılım toplamı'], rows, {size: 13, rowH: rh, al: ['left', 'left', 'center', 'center', 'center']}));
+      add('bulgu', sl);
+    } else atla.push('Öne çıkan bulgular (seçili dönemde veri yok)');
+  }
+  slides.forEach((s, i) => { s.no = i + 1; s.n = slides.length; });
+  return {slides, atla, fab, period, fabLabel, periodLabel, ad: 'Kaza-Olay Kiyas ve Dagilim Sunumu - ' + ksSunAd(periodLabel) + ' - ' + ksSunAd(fabLabel)};
+}
+
+/* ───────── Chart.js yapılandırması (önizleme + PDF) ───────── */
+const ksSunDonutPlugin = {id: 'ksSunDn', afterDatasetsDraw(ch) {
+  const ctx = ch.ctx, m = ch.getDatasetMeta(0), d = ch.data.datasets[0].data, t = d.reduce((a, b) => a + b, 0); if (!t) return;
+  m.data.forEach((arc, i) => { const v = d[i]; if (!(v > 0) || v / t < .04) return; const p = arc.tooltipPosition(); ctx.save(); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px ' + KSS.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('%' + Math.round(v * 100 / t), p.x, p.y); ctx.restore(); });
+}};
+function ksSunCfg(s) {
+  const T = '#4B5563', G = '#E5E7EB', fnt = (sz, w) => ({family: KSS.font, size: sz, weight: w || 'normal'});
+  const hx = c => String(c).charAt(0) === '#' ? c : '#' + c;
+  const yAx = (axis, mx, dec) => ({beginAtZero: true, suggestedMax: mx > 0 ? mx * 1.14 : 1, grid: {color: G}, ticks: Object.assign({color: T, font: fnt(10)}, dec ? {} : {precision: 0}), title: {display: !!axis, text: axis, color: T, font: fnt(10, '600')}});
+  if (s.k === 'col' || s.k === 'bar') {
+    const hor = s.k === 'bar', mx = Math.max(0, ...s.vals), dec = s.fmt !== 'int';
+    const lab = s.labels.map(l => ksSunWrap(l, hor ? 34 : 13));
+    return {type: 'bar', data: {labels: lab, datasets: [{label: s.axis, data: s.vals, backgroundColor: s.colors.map(hx), borderRadius: 3, maxBarThickness: hor ? 24 : 46, categoryPercentage: .82, barPercentage: .8}]},
+      options: {indexAxis: hor ? 'y' : 'x', layout: {padding: {top: hor ? 4 : 18, right: hor ? 34 : 6}}, plugins: {legend: {display: false}}, scales: hor ? {x: Object.assign(yAx('', mx, dec), {title: {display: false}}), y: {grid: {display: false}, ticks: {color: '#1F2937', font: fnt(11), autoSkip: false}}} : {x: {grid: {display: false}, ticks: {color: '#1F2937', font: fnt(11), maxRotation: 0, minRotation: 0, autoSkip: false}}, y: yAx(s.axis, mx, dec)}}, plugins: [ksValueLabelPlugin]};
+  }
+  if (s.k === 'group' || s.k === 'line') {
+    const line = s.k === 'line', mx = Math.max(0, ...[].concat(...s.series.map(x => x.vals)));
+    const ds = s.series.map(x => line ? {label: x.name, data: x.vals, borderColor: hx(x.color), backgroundColor: hx(x.color), tension: .25, pointRadius: 3, borderWidth: 2.5} : {label: x.name, data: x.vals, backgroundColor: hx(x.color), borderRadius: 2, maxBarThickness: 26, categoryPercentage: .85, barPercentage: .9});
+    return {type: line ? 'line' : 'bar', data: {labels: s.labels.map(l => ksSunWrap(l, 12)), datasets: ds},
+      options: {layout: {padding: {top: 18, right: 6}}, plugins: {legend: {position: 'bottom', labels: {boxWidth: 12, color: '#1F2937', font: fnt(12)}}}, scales: {x: {grid: {display: false}, ticks: {color: '#1F2937', font: fnt(11), maxRotation: 0, minRotation: 0, autoSkip: false}}, y: yAx(s.axis, mx, false)}}, plugins: s.vl ? [ksValueLabelPlugin] : []};
+  }
+  if (s.k === 'pareto') {
+    return {type: 'bar', data: {labels: s.labels.map(l => ksSunWrap(l, 13)), datasets: [{type: 'bar', label: 'Adet', data: s.vals, backgroundColor: s.vals.map((v, i) => i < s.kk ? '#0D2B46' : '#9FB3C8'), borderRadius: 3, maxBarThickness: 54, yAxisID: 'y', order: 2}, {type: 'line', label: 'Kümülatif %', data: s.cum, borderColor: '#E09000', backgroundColor: '#E09000', pointRadius: 4, borderWidth: 2.5, tension: 0, yAxisID: 'y1', order: 1}]},
+      options: {layout: {padding: {top: 18}}, plugins: {legend: {position: 'bottom', labels: {color: '#1F2937', font: fnt(12), usePointStyle: true, boxWidth: 10}}}, scales: {x: {grid: {display: false}, ticks: {color: '#1F2937', font: fnt(11), maxRotation: 0, minRotation: 0, autoSkip: false}}, y: yAx('Adet', Math.max(0, ...s.vals), false), y1: {position: 'right', min: 0, max: 100, grid: {display: false}, ticks: {color: T, font: fnt(10), stepSize: 20}, title: {display: true, text: 'Kümülatif %', color: T, font: fnt(10, '600')}}}}, plugins: [ksValueLabelPlugin]};
+  }
+  if (s.k === 'donut') {
+    return {type: 'doughnut', data: {labels: s.labels, datasets: [{data: s.vals, backgroundColor: s.colors.map(hx), borderColor: '#fff', borderWidth: 2}]}, options: {cutout: '52%', layout: {padding: 6}, plugins: {legend: {position: 'bottom', labels: {color: '#1F2937', font: fnt(12), boxWidth: 12}}}}, plugins: [ksSunDonutPlugin]};
+  }
+  return null;
+}
+function ksSunGorseller(model, ilerle) {
+  let n = 0, top = 0; model.slides.forEach(sl => sl.els.forEach(e => { if (e.t === 'chart') top++; }));
+  return (async () => {
+    for (const sl of model.slides) for (const e of sl.els) if (e.t === 'chart') {
+      const W = Math.round(e.w * 72), H = Math.round(e.h * 72);
+      try { e.img = ksReportFreshChart(ksSunCfg(e.spec), W, H); } catch (err) { console.warn('Sunum grafiği', err); e.img = ''; }
+      n++; if (ilerle) ilerle(n, top);
+      if (n % 3 === 0) await ksSunTik();
+    }
+  })();
+}
+
+/* ───────── HTML slayt (önizleme + PDF kaynağı) ───────── */
+const ksSunEsc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function ksSunHTML(sl) {
+  const px = v => Math.round(v * 72 * 100) / 100, F = KSS.font, c = h => '#' + h;
+  const box = e => 'position:absolute;left:' + px(e.x) + 'px;top:' + px(e.y) + 'px;width:' + px(e.w) + 'px;' + (e.h != null ? 'height:' + px(e.h) + 'px;' : '');
+  const out = [];
+  if (sl.kapak) {
+    out.push('<div style="position:absolute;left:0;top:0;width:960px;height:540px;background:' + c(KSS.navy) + '"></div>');
+    out.push('<div style="position:absolute;left:65px;top:108px;width:800px;font-size:16px;font-weight:700;letter-spacing:4px;color:' + c(KSS.mid) + '">KAZA İSTATİSTİKLERİ</div>');
+    out.push('<div style="position:absolute;left:65px;top:144px;width:830px;font-size:40px;line-height:1.1;font-weight:700;color:#fff">' + ksSunEsc(sl.title) + '</div>');
+    out.push('<div style="position:absolute;left:65px;top:236px;width:830px;font-size:20px;color:#DCE6F2">Yıllık kıyas · zaman, yer, kazazede profili ve şiddet dağılımları</div>');
+    out.push('<div style="position:absolute;left:65px;top:309px;width:216px;height:3px;background:' + c(KSS.amb) + '"></div>');
+    sl.rows.forEach((r, i) => { out.push('<div style="position:absolute;left:65px;top:' + (328 + i * 31) + 'px;width:190px;font-size:14px;color:' + c(KSS.light) + '">' + ksSunEsc(r[0]) + '</div><div style="position:absolute;left:255px;top:' + (328 + i * 31) + 'px;width:640px;font-size:14px;font-weight:700;color:#fff">' + ksSunEsc(r[1]) + '</div>'); });
+    out.push('<div style="position:absolute;left:0;top:500px;width:960px;text-align:center;font-size:10px;color:' + c(KSS.light) + '">Sayfa 1 / ' + sl.n + '</div>');
+  } else {
+    const tl = String(sl.title).length, ts = tl > 100 ? 18 : tl > 72 ? 20 : 24;
+    out.push('<div style="position:absolute;left:43px;top:25px;width:873px;height:54px;font-size:' + ts + 'px;line-height:1.15;font-weight:700;color:' + c(KSS.navy) + ';overflow:hidden">' + ksSunEsc(sl.title) + '</div>');
+    const sf = String(sl.sub).length > 150 ? 10.5 : String(sl.sub).length > 120 ? 11.5 : 13;
+    if (sl.sub) out.push('<div style="position:absolute;left:43px;top:' + (ts < 24 ? 78 : 76) + 'px;width:873px;height:24px;font-size:' + sf + 'px;color:' + c(KSS.grey) + ';overflow:hidden;white-space:nowrap">' + ksSunEsc(sl.sub) + '</div>');
+    out.push('<div style="position:absolute;left:43px;top:104px;width:873px;height:0;border-top:1.5px solid ' + c(KSS.navy) + '"></div>');
+    out.push('<div style="position:absolute;left:43px;top:500px;width:873px;height:0;border-top:1px solid ' + c(KSS.line) + '"></div>');
+    out.push('<div style="position:absolute;left:43px;top:505px;width:330px;font-size:10px;color:' + c(KSS.grey) + '">' + ksSunEsc(sl.altSol) + '</div><div style="position:absolute;left:389px;top:505px;width:180px;text-align:center;font-size:10px;color:' + c(KSS.grey) + '">Sayfa ' + sl.no + ' / ' + sl.n + '</div>');
+    if (sl.kaynak) out.push('<div style="position:absolute;left:43px;top:468px;width:873px;height:30px;line-height:1.2;font-size:10px;font-style:italic;color:' + c(KSS.grey) + '">' + ksSunEsc(sl.kaynak) + '</div>');
+    sl.els.forEach(e => {
+      if (e.t === 'text') out.push('<div style="' + box(e) + 'font-size:' + e.size + 'px;line-height:1.2;font-weight:' + (e.bold ? 700 : 400) + ';color:' + c(e.color) + ';text-align:' + (e.align || 'left') + '">' + ksSunEsc(e.txt) + '</div>');
+      else if (e.t === 'bul') out.push('<ul style="' + box(e) + 'margin:0;padding:0 0 0 18px;font-size:' + e.size + 'px;line-height:1.25;color:' + c(KSS.ink) + ';box-sizing:border-box">' + e.items.map(t => '<li style="margin:0 0 8px 0">' + ksSunEsc(t) + '</li>').join('') + '</ul>');
+      else if (e.t === 'chart') out.push(e.img ? '<img alt="" src="' + e.img + '" style="' + box(e) + '">' : '<div style="' + box(e) + 'display:flex;align-items:center;justify-content:center;font-size:13px;color:' + c(KSS.grey) + '">Grafik üretilemedi</div>');
+      else if (e.t === 'table') {
+        const cw = e.colW.map(w => '<col style="width:' + px(w) + 'px">').join('');
+        const th = e.head.map((h, i) => '<th style="background:' + c(KSS.navy) + ';color:#fff;font-weight:700;border:1px solid ' + c(KSS.line) + ';padding:0 8px;height:' + px(e.hdH) + 'px;text-align:' + (e.al[i] || 'center') + '">' + ksSunEsc(h) + '</th>').join('');
+        const tr = e.rows.map((r, ri) => '<tr>' + r.map((v, i) => '<td style="border:1px solid ' + c(KSS.line) + ';padding:0 8px;height:' + px(e.rowH) + 'px;color:' + c(KSS.ink) + ';text-align:' + (e.al[i] || 'left') + ';font-weight:' + (((i === 0 && e.boldCol0) || e.bold[ri]) ? 700 : 400) + ';' + (ri === e.hl ? 'background:#F3F4F6;' : '') + '">' + ksSunEsc(v) + '</td>').join('') + '</tr>').join('');
+        out.push('<table style="' + box({x: e.x, y: e.y, w: e.w}) + 'border-collapse:collapse;table-layout:fixed;font-size:' + e.size + 'px;line-height:1.15"><colgroup>' + cw + '</colgroup><thead><tr>' + th + '</tr></thead><tbody>' + tr + '</tbody></table>');
+      }
+    });
+  }
+  return '<div class="kss-s" style="position:relative;width:960px;height:540px;overflow:hidden;background:' + (sl.kapak ? c(KSS.navy) : '#fff') + ';font-family:' + F + ';color:' + c(KSS.ink) + ';box-sizing:border-box">' + out.join('') + '</div>';
+}
+
+/* ───────── PowerPoint (düzenlenebilir grafikler) ───────── */
+function ksSunPptxChart(pptx, s, e) {
+  const F = 'Calibri', N = KSS.navy, I = KSS.ink, GR = KSS.grey;
+  const hx = c => String(c).replace('#', '');
+  const AX = {catAxisLabelFontFace: F, valAxisLabelFontFace: F, catAxisLabelFontSize: 11, valAxisLabelFontSize: 10, catAxisLabelColor: I, valAxisLabelColor: GR, valGridLine: {color: 'E5E7EB', size: .5}, catGridLine: {style: 'none'}};
+  const base = {x: e.x, y: e.y, w: e.w, h: e.h};
+  const sp = e.spec, dec = sp.fmt === 'dec2' ? '0.00' : sp.fmt === 'dec4' ? '0.0000' : '#,##0';
+  if (sp.k === 'col' || sp.k === 'bar') {
+    const hor = sp.k === 'bar', L = hor ? sp.labels.slice().reverse() : sp.labels, V = hor ? sp.vals.slice().reverse() : sp.vals, C = (hor ? sp.colors.slice().reverse() : sp.colors).map(hx);
+    s.addChart(pptx.charts.BAR, [{name: sp.axis || 'Adet', labels: L, values: V}], Object.assign({}, base, AX, {barDir: hor ? 'bar' : 'col', barGapWidthPct: 55, chartColors: C, showValue: true, dataLabelFontSize: 11, dataLabelFontBold: true, dataLabelColor: N, dataLabelFontFace: F, dataLabelPosition: 'outEnd', dataLabelFormatCode: dec + ';-' + dec + ';;', valAxisLabelFormatCode: dec, showLegend: false, valAxisHidden: hor, valAxisMinVal: 0, showValAxisTitle: !hor && !!sp.axis, valAxisTitle: sp.axis || '', valAxisTitleFontSize: 10, valAxisTitleColor: GR, valAxisTitleFontFace: F}));
+  } else if (sp.k === 'group' || sp.k === 'line') {
+    const line = sp.k === 'line', ser = sp.series.map(x => ({name: x.name, labels: sp.labels, values: x.vals}));
+    s.addChart(line ? pptx.charts.LINE : pptx.charts.BAR, ser, Object.assign({}, base, AX, {chartColors: sp.series.map(x => hx(x.color)), showLegend: true, legendPos: 'b', legendFontSize: 12, legendFontFace: F, valAxisMinVal: 0, showValAxisTitle: true, valAxisTitle: sp.axis, valAxisTitleFontSize: 10, valAxisTitleColor: GR, valAxisTitleFontFace: F, valAxisLabelFormatCode: '#,##0'}, line ? {lineSize: 2.5, lineDataSymbol: 'circle', lineDataSymbolSize: 6} : {barDir: 'col', barGapWidthPct: 60, showValue: !!sp.vl, dataLabelFormatCode: '#,##0;-#,##0;;', dataLabelFontSize: 10, dataLabelFontBold: true, dataLabelColor: N, dataLabelPosition: 'outEnd'}));
+  } else if (sp.k === 'pareto') {
+    s.addChart([
+      {type: pptx.charts.BAR, data: [{name: 'Adet', labels: sp.labels, values: sp.vals}], options: {chartColors: sp.vals.map((v, i) => i < sp.kk ? N : KSS.light), barGapWidthPct: 45, showValue: true, dataLabelFormatCode: '#,##0;-#,##0;;', dataLabelFontSize: 11, dataLabelFontBold: true, dataLabelColor: N, dataLabelPosition: 'outEnd'}},
+      {type: pptx.charts.LINE, data: [{name: 'Kümülatif %', labels: sp.labels, values: sp.cum}], options: {chartColors: [KSS.amb], secondaryValAxis: true, secondaryCatAxis: true, lineSize: 2.5, lineDataSymbol: 'circle', lineDataSymbolSize: 7, showValue: false}}
+    ], Object.assign({}, base, {showLegend: true, legendPos: 'b', legendFontSize: 11, legendFontFace: F,
+      valAxes: [{showValAxisTitle: true, valAxisTitle: 'Adet', valAxisTitleFontSize: 10, valAxisMinVal: 0, valAxisLabelFontSize: 10, valGridLine: {color: 'E5E7EB', size: .5}}, {showValAxisTitle: true, valAxisTitle: 'Kümülatif %', valAxisTitleFontSize: 10, valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: 20, valAxisLabelFontSize: 10, valGridLine: {style: 'none'}}],
+      catAxes: [{catAxisLabelFontSize: 11, catAxisLabelFontFace: F}, {catAxisHidden: true}]}));
+  } else if (sp.k === 'donut') {
+    s.addChart(pptx.charts.DOUGHNUT, [{name: 'Pay', labels: sp.labels, values: sp.vals}], Object.assign({}, base, {chartColors: sp.colors.map(hx), holeSize: 52, showPercent: true, showValue: false, showLabel: false, dataLabelColor: 'FFFFFF', dataLabelFontSize: 14, dataLabelFontBold: true, showLegend: true, legendPos: 'b', legendFontSize: 12, legendFontFace: F}));
+  }
+}
+async function ksSunPptxBlob(model) {
+  await ksSunLib(KSS.pptx, () => !!window.PptxGenJS);
+  const pptx = new window.PptxGenJS();
+  pptx.layout = 'LAYOUT_WIDE'; pptx.title = 'Kaza ve Olay Kıyas & Dağılım Raporu'; pptx.company = String(model.fabLabel).replace(/[<>&"']/g, ' ').trim();
+  const F = 'Calibri', N = KSS.navy, GR = KSS.grey, LN = KSS.line;
+  for (const sl of model.slides) {
+    const s = pptx.addSlide();
+    if (sl.kapak) {
+      s.background = {color: N};
+      s.addText('KAZA İSTATİSTİKLERİ', {x: .9, y: 1.5, w: 11, h: .4, fontFace: F, fontSize: 16, bold: true, color: KSS.mid, charSpacing: 4, margin: 0});
+      s.addText(sl.title, {x: .9, y: 2.0, w: 11.5, h: 1.2, fontFace: F, fontSize: 40, bold: true, color: 'FFFFFF', margin: 0, valign: 'top'});
+      s.addText('Yıllık kıyas · zaman, yer, kazazede profili ve şiddet dağılımları', {x: .9, y: 3.25, w: 11.5, h: .5, fontFace: F, fontSize: 20, color: 'DCE6F2', margin: 0});
+      s.addShape('line', {x: .9, y: 4.3, w: 3, h: 0, line: {color: KSS.amb, width: 3}});
+      sl.rows.forEach((r, i) => { s.addText(r[0], {x: .9, y: 4.55 + i * .42, w: 2.6, h: .35, fontFace: F, fontSize: 14, color: KSS.light, margin: 0}); s.addText(r[1], {x: 3.5, y: 4.55 + i * .42, w: 9, h: .35, fontFace: F, fontSize: 14, bold: true, color: 'FFFFFF', margin: 0}); });
+      s.addText('Sayfa 1 / ' + sl.n, {x: 5.4, y: 6.9, w: 2.5, h: .3, fontFace: F, fontSize: 10, color: KSS.light, align: 'center', margin: 0});
+      continue;
+    }
+    s.background = {color: 'FFFFFF'};
+    const tl = String(sl.title).length, ts = tl > 100 ? 18 : tl > 72 ? 20 : 24;
+    s.addText(sl.title, {x: .6, y: .35, w: 12.1, h: .75, fontFace: F, fontSize: ts, bold: true, color: N, valign: 'top', margin: 0, fit: 'shrink'});
+    if (sl.sub) s.addText(sl.sub, {x: .6, y: ts < 24 ? 1.08 : 1.05, w: 12.1, h: .33, fontFace: F, fontSize: String(sl.sub).length > 150 ? 10.5 : String(sl.sub).length > 120 ? 11.5 : 13, color: GR, margin: 0});
+    s.addShape('line', {x: .6, y: 1.45, w: 12.13, h: 0, line: {color: N, width: 1.25}});
+    s.addShape('line', {x: .6, y: 6.95, w: 12.13, h: 0, line: {color: LN, width: .75}});
+    s.addText(sl.altSol, {x: .6, y: 7.0, w: 4.6, h: .3, fontFace: F, fontSize: 10, color: GR, margin: 0});
+    s.addText('Sayfa ' + sl.no + ' / ' + sl.n, {x: 5.4, y: 7.0, w: 2.5, h: .3, fontFace: F, fontSize: 10, color: GR, align: 'center', margin: 0});
+    if (sl.kaynak) s.addText(sl.kaynak, {x: .6, y: 6.5, w: 12.1, h: .42, fontFace: F, fontSize: 10, italic: true, color: GR, margin: 0, valign: 'top'});
+    for (const e of sl.els) {
+      if (e.t === 'text') s.addText(e.txt, {x: e.x, y: e.y, w: e.w, h: e.h, fontFace: F, fontSize: e.size, bold: !!e.bold, color: e.color, align: e.align || 'left', margin: 0, valign: 'top', fit: 'shrink'});
+      else if (e.t === 'bul') s.addText(e.items.map(t => ({text: t, options: {bullet: {indent: 18}, breakLine: true, fontFace: F, fontSize: e.size, color: KSS.ink, paraSpaceAfter: 8}})), {x: e.x, y: e.y, w: e.w, h: e.h, valign: 'top', margin: 0});
+      else if (e.t === 'chart') ksSunPptxChart(pptx, s, e);
+      else if (e.t === 'table') {
+        const hd = e.head.map((h, i) => ({text: h, options: {bold: true, color: 'FFFFFF', fill: {color: N}, align: e.al[i] || 'center', fontFace: F, fontSize: e.size}}));
+        const body = e.rows.map((r, ri) => r.map((v, i) => ({text: String(v), options: Object.assign({align: e.al[i] || 'left', color: KSS.ink, fontFace: F, fontSize: e.size, bold: !!((i === 0 && e.boldCol0) || e.bold[ri])}, ri === e.hl ? {fill: {color: 'F3F4F6'}} : {})})));
+        s.addTable([hd].concat(body), {x: e.x, y: e.y, w: e.w, colW: e.colW, rowH: [e.hdH].concat(e.rows.map(() => e.rowH)), border: {type: 'solid', pt: .75, color: LN}, valign: 'middle', fontFace: F});
+      }
+    }
+  }
+  return await pptx.write({outputType: 'blob'});
+}
+
+/* ───────── PDF (önizlemeyle birebir: slaytlar görüntü olarak) ───────── */
+function ksSunKanvas(html, h2c) {
+  return new Promise((ok, no) => {
+    const host = document.createElement('div'); host.innerHTML = html;
+    const el = host.firstElementChild;
+    const blank = cv => { try { const w = 160, h = 90, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data; let k = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) k++; } return k < 30; } catch (e) { return true; } };
+    const yedek = async () => {
+      try {
+        await ksSunLib(KSS.h2c, () => !!window.html2canvas);
+        const m = document.createElement('div'); m.style.cssText = 'position:fixed;left:-12000px;top:0;width:960px;height:540px;background:#fff'; m.appendChild(el.cloneNode(true)); document.body.appendChild(m);
+        try { const cv = await window.html2canvas(m.firstElementChild, {scale: 2, backgroundColor: '#fff', useCORS: true, logging: false, width: 960, height: 540}); ok(cv); } finally { m.remove(); }
+      } catch (e) { no(e); }
+    };
+    try {
+      const xml = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><foreignObject x="0" y="0" width="960" height="540">' + new XMLSerializer().serializeToString(el) + '</foreignObject></svg>';
+      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml), im = new Image();
+      im.onload = () => { try { const cv = document.createElement('canvas'); cv.width = 1920; cv.height = 1080; const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1920, 1080); x.scale(2, 2); x.drawImage(im, 0, 0); cv.toDataURL('image/jpeg', .5); if (blank(cv)) yedek(); else ok(cv); } catch (e) { yedek(); } };
+      im.onerror = () => yedek();
+      im.src = url;
+    } catch (e) { yedek(); }
+  });
+}
+async function ksSunPdfBlob(model, ilerle) {
+  await ksSunLib(KSS.jspdf, () => !!(window.jspdf && window.jspdf.jsPDF));
+  const J = window.jspdf.jsPDF, pdf = new J({unit: 'pt', format: [960, 540], orientation: 'landscape', compress: true});
+  try { pdf.setProperties({title: 'Kaza ve Olay Kıyas & Dağılım Raporu', subject: model.fabLabel + ' · ' + model.periodLabel}); } catch (e) {}
+  for (let i = 0; i < model.slides.length; i++) {
+    if (ilerle) ilerle(i + 1, model.slides.length);
+    await ksSunTik();
+    const cv = await ksSunKanvas(ksSunHTML(model.slides[i]));
+    if (i) pdf.addPage([960, 540], 'landscape');
+    pdf.addImage(cv.toDataURL('image/jpeg', .92), 'JPEG', 0, 0, 960, 540, undefined, 'FAST');
+  }
+  return pdf.output('blob');
+}
+
+/* ───────── arayüz ───────── */
+function ksSunCss() {
+  if (document.getElementById('kss-css')) return;
+  const s = document.createElement('style'); s.id = 'kss-css';
+  s.textContent = `
+  #kss-bg,#kss-pv{position:fixed;inset:0;display:flex;font-family:inherit}
+  #kss-bg{z-index:9990;background:rgba(15,30,45,.5);align-items:flex-end;justify-content:center}
+  #kss-pv{z-index:9996;background:var(--surface2);flex-direction:column}
+  .kss-sh{background:var(--surface2);width:100%;max-width:560px;max-height:92vh;border-radius:16px 16px 0 0;display:flex;flex-direction:column;overflow:hidden}
+  .kss-hd{display:flex;align-items:center;gap:10px;padding:14px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+  .kss-hd>div{flex:1;min-width:0}.kss-hd b{display:block;font-size:15px;color:var(--text)}.kss-hd small{font-size:11.5px;color:var(--text2)}
+  .kss-x{width:36px;height:36px;border:none;border-radius:8px;background:var(--bad);color:#fff;font-size:18px;cursor:pointer;flex:none}
+  .kss-bd{overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+  .kss-ms{flex:none;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+  .kss-msb{width:100%;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:12px 14px;border:none;background:var(--surface);cursor:pointer;color:var(--text);font-family:inherit;text-align:left;min-height:52px}
+  .kss-mst{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}.kss-mst b{font-size:13.5px}.kss-mst small{font-size:11.5px;color:var(--text2)}
+  .kss-msb svg{flex:none;transition:transform .15s}.kss-ms.ac .kss-msb svg{transform:rotate(180deg)}
+  .kss-msp{border-top:1px solid var(--line);padding:4px 10px 8px}
+  .kss-msa{display:flex;gap:12px;justify-content:flex-end;padding:2px 4px}
+  .kss-msa button{border:none;background:none;font-family:inherit;font-size:12px;font-weight:600;color:var(--acc-tx);cursor:pointer;min-height:32px}
+  .kss-msl{max-height:236px;overflow-y:auto;display:flex;flex-direction:column;-webkit-overflow-scrolling:touch}
+  .kss-msl label{display:flex;align-items:center;gap:10px;min-height:38px;font-size:13px;color:var(--text);cursor:pointer;padding:0 4px}
+  .kss-msl input{width:18px;height:18px;accent-color:var(--acc);flex:none}
+  .kss-fl{flex:none;display:flex;flex-direction:column;gap:4px}.kss-fl span{font-size:12px;font-weight:600;color:var(--text2)}
+  .kss-fl input{min-height:42px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-family:inherit;font-size:14px;background:var(--surface);color:var(--text)}
+  .kss-ft{display:grid;gap:10px;padding:12px 14px;background:var(--surface);border-top:1px solid var(--line)}
+  .kss-bt{min-height:46px;border:1px solid var(--acc);border-radius:10px;background:var(--surface);color:var(--acc-tx);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+  .kss-bt.p{background:var(--acc);color:var(--acc-fg)}
+  #kss-pv .kss-list{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;align-items:center;gap:12px;-webkit-overflow-scrolling:touch}
+  .kss-fr{position:relative;width:100%;max-width:880px;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff;flex:none;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .kss-in{width:960px;height:540px;transform-origin:0 0}
+  .kss-nt{font-size:11.5px;color:var(--text2);line-height:1.45;max-width:880px;width:100%}
+  #kss-pv .kss-ft{grid-template-columns:1fr 1fr}
+  `;
+  document.head.appendChild(s);
+}
+const KSS_CHEV = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6775" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>';
+function ksSunSay(id) { const n = ksSun.items[id].length, k = ksSun.items[id].filter(i => ksSun[id].has(i[0])).length; return k === 0 ? 'Hiçbiri seçili' : k === n ? 'Tümü seçili (' + n + ')' : k + ' / ' + n + ' seçili'; }
+function ksSunMS(id, baslik, items) {
+  ksSun.items[id] = items;
+  return `<div class="kss-ms" data-id="${id}" ${id === 'kat' ? 'data-dep="yilkat"' : id === 'par' ? 'data-dep="pareto"' : ''}>
+    <button type="button" class="kss-msb" onclick="ksSunMSTog('${id}')" aria-expanded="false"><span class="kss-mst"><b>${baslik}</b><small data-say>${ksSunSay(id)}</small></span>${KSS_CHEV}</button>
+    <div class="kss-msp" hidden><div class="kss-msa"><button type="button" onclick="ksSunMSHepsi('${id}',1)">Tümü</button><button type="button" onclick="ksSunMSHepsi('${id}',0)">Hiçbiri</button></div>
+    <div class="kss-msl">${items.map(it => `<label><input type="checkbox" data-id="${id}" data-k="${ksSunEsc(it[0])}" ${ksSun[id].has(it[0]) ? 'checked' : ''} onchange="ksSunMSChg(this)"><span>${ksSunEsc(it[1])}</span></label>`).join('')}</div></div></div>`;
+}
+function ksSunMSTog(id) {
+  document.querySelectorAll('#kss-bg .kss-ms').forEach(m => { const a = m.dataset.id === id && !m.classList.contains('ac'); m.classList.toggle('ac', a); m.querySelector('.kss-msp').hidden = !a; m.querySelector('.kss-msb').setAttribute('aria-expanded', a); });
+}
+function ksSunMSChg(inp) {
+  const id = inp.dataset.id, k = inp.dataset.k; inp.checked ? ksSun[id].add(k) : ksSun[id].delete(k);
+  const m = inp.closest('.kss-ms'); m.querySelector('[data-say]').textContent = ksSunSay(id);
+  if (id === 'bol') ksSunDep();
+  ksSunKaydet();
+}
+function ksSunMSHepsi(id, v) {
+  ksSun.items[id].forEach(it => v ? ksSun[id].add(it[0]) : ksSun[id].delete(it[0]));
+  const m = document.querySelector(`#kss-bg .kss-ms[data-id="${id}"]`); m.querySelectorAll('input').forEach(i => { i.checked = !!v; });
+  m.querySelector('[data-say]').textContent = ksSunSay(id); if (id === 'bol') ksSunDep(); ksSunKaydet();
+}
+function ksSunDep() { document.querySelectorAll('#kss-bg .kss-ms[data-dep]').forEach(m => { m.style.display = ksSun.bol.has(m.dataset.dep) ? '' : 'none'; }); }
+function ksSunKapat() { document.getElementById('kss-bg')?.remove(); }
+function ksSunAc() {
+  ksSunYukle(); ksSunCss(); ksSunKapat();
+  const fab = document.getElementById('ks-f-fab')?.value || 'tumu';
+  const yillar = ksKYilSatirlari(fab).map(r => r.y);
+  ksSun.yil = new Set([...ksSun.yil].filter(y => yillar.includes(y)));
+  if (!ksSun.yil.size) yillar.slice(-5).forEach(y => ksSun.yil.add(y));
+  const periodLabel = ksPeriodLabel(document.getElementById('ks-f-yil')?.value || 'ytd');
+  const fabLabel = document.getElementById('ks-f-fab')?.selectedOptions?.[0]?.text || 'Tüm Fabrikalar';
+  const bg = document.createElement('div'); bg.id = 'kss-bg'; bg.onclick = e => { if (e.target === bg) ksSunKapat(); };
+  bg.innerHTML = `<div class="kss-sh"><div class="kss-hd"><div><b>Sunum Raporu</b><small>PowerPoint ve PDF · ${ksSunEsc(fabLabel)} · dağılımlar: ${ksSunEsc(periodLabel)}</small></div><button type="button" class="kss-x" onclick="ksSunKapat()" aria-label="Kapat">✕</button></div>
+    <div class="kss-bd">
+      ${ksSunMS('yil', 'Kıyaslanacak yıllar', yillar.map(y => [y, y]))}
+      ${ksSunMS('bol', 'Rapor bölümleri', KSS.BOL)}
+      ${ksSunMS('kat', 'Yıllara göre kategori kıyası', KS_K_KATEGORILER)}
+      ${ksSunMS('par', 'Pareto analizi kategorileri', KS_K_KATEGORILER)}
+      <label class="kss-fl"><span>Tesis / firma adı (kapakta görünür)</span><input id="kss-firma" type="text" maxlength="80" value="${ksSunEsc(ksSun.firma)}" placeholder="${ksSunEsc(fabLabel)}" oninput="ksSun.firma=this.value;ksSunKaydet()"></label>
+      <label class="kss-fl"><span>Hazırlayan (isteğe bağlı)</span><input id="kss-haz" type="text" maxlength="80" value="${ksSunEsc(ksSun.haz)}" placeholder="Ad Soyad / birim" oninput="ksSun.haz=this.value;ksSunKaydet()"></label>
+      <div style="font-size:11.5px;color:var(--text2);line-height:1.45">Yıl seçimi yıllık kıyas, oran ve Pareto slaytlarını belirler. Zaman, yer, kazazede ve şiddet dağılımları ekrandaki dönem, fabrika ve olay türü filtresine göre hazırlanır.</div>
+    </div>
+    <div class="kss-ft"><button type="button" class="kss-bt p" onclick="ksSunHazirla()">Hazırla ve önizle</button></div></div>`;
+  document.body.appendChild(bg); ksSunDep();
+}
+function ksSunBusy(msg) {
+  let d = document.getElementById('kss-busy');
+  if (!d) { d = document.createElement('div'); d.id = 'kss-busy'; d.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,30,45,.45);display:flex;align-items:center;justify-content:center'; d.innerHTML = '<div style="background:var(--surface);color:var(--text);border-radius:12px;padding:18px 22px;font:600 13px Arial,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.25)" data-m></div>'; document.body.appendChild(d); }
+  d.querySelector('[data-m]').textContent = msg; return {set: t => { d.querySelector('[data-m]').textContent = t; }, kapat: () => d.remove()};
+}
+async function ksSunHazirla() {
+  if (ksSun.busy) return;
+  if (!ksSun.bol.size) { toast('En az bir rapor bölümü seçin'); return; }
+  ksSun.busy = true; const b = ksSunBusy('Sunum hazırlanıyor…');
+  try {
+    await ksSunTik();
+    const model = ksSunModel();
+    if (model.slides.length <= 1) { toast('Seçimle eşleşen veri bulunamadı: ' + (model.atla[0] || 'bölüm / yıl seçimini kontrol edin')); return; }
+    await ksSunGorseller(model, (n, t) => b.set('Grafikler hazırlanıyor… ' + n + ' / ' + t));
+    ksSun.model = model; ksSun.blobs = {};
+    model.slides.forEach(s => { s.altSol = 'Kaza ve Olay Kıyas & Dağılım Raporu · ' + model.fabLabel; });
+    ksSunOnizle();
+  } catch (e) { console.warn('Sunum raporu', e); toast('Sunum hazırlanamadı: ' + (e && e.message ? e.message : 'beklenmeyen hata')); }
+  finally { ksSun.busy = false; b.kapat(); }
+}
+function ksSunOnizKapat() { document.getElementById('kss-pv')?.remove(); window.removeEventListener('resize', ksSunOlcek); }
+function ksSunOlcek() { document.querySelectorAll('#kss-pv .kss-fr').forEach(f => { const s = f.clientWidth / 960, i = f.firstElementChild; if (i) i.style.transform = 'scale(' + s + ')'; }); }
+function ksSunOnizle() {
+  const M = ksSun.model; ksSunCss(); ksSunOnizKapat();
+  const pv = document.createElement('div'); pv.id = 'kss-pv';
+  pv.innerHTML = `<div class="kss-hd"><div><b>Önizleme · ${M.slides.length} slayt</b><small>${ksSunEsc(M.fabLabel)} · ${ksSunEsc(M.periodLabel)}</small></div><button type="button" class="kss-x" onclick="ksSunOnizKapat()" aria-label="Kapat">✕</button></div>
+    <div class="kss-list">${M.slides.map(s => `<div class="kss-fr"><div class="kss-in">${ksSunHTML(s)}</div></div>`).join('')}
+      ${M.atla.length ? `<div class="kss-nt">Veri bulunmadığı için hazırlanmayan slaytlar: ${ksSunEsc(M.atla.join('; '))}.</div>` : ''}
+      <div class="kss-nt">PowerPoint dosyasındaki grafikler düzenlenebilir; PDF, bu önizlemeyle aynı görünümdedir.</div></div>
+    <div class="kss-ft"><button type="button" class="kss-bt p" onclick="ksSunCikti('pptx')">PowerPoint (.pptx)</button><button type="button" class="kss-bt" onclick="ksSunCikti('pdf')">PDF</button></div>`;
+  document.body.appendChild(pv); ksSunOlcek(); window.addEventListener('resize', ksSunOlcek);
+}
+function ksSunDosya(blob, ad, mime, tur) {
+  document.getElementById('kss-dl')?.remove();
+  const file = new File([blob], ad, {type: mime});
+  let paylas = false; try { paylas = !!(navigator.canShare && navigator.canShare({files: [file]})); } catch (e) {}
+  const o = document.createElement('div'); o.id = 'kss-dl';
+  o.style.cssText = 'position:fixed;inset:0;z-index:100001;background:rgba(15,30,45,.5);display:flex;align-items:center;justify-content:center;padding:16px';
+  o.innerHTML = `<div style="position:relative;background:var(--surface);color:var(--text);border-radius:14px;padding:22px 18px 16px;width:100%;max-width:360px;box-shadow:0 10px 36px rgba(0,0,0,.3)">
+    <button type="button" data-x aria-label="Kapat" style="position:absolute;top:8px;right:8px;width:35px;height:35px;border:none;border-radius:8px;background:var(--bad);color:#fff;font-size:18px;cursor:pointer;line-height:1">✕</button>
+    <div style="font-size:16px;font-weight:700;margin:0 40px 4px 0">${tur === 'pdf' ? 'PDF hazır' : 'PowerPoint hazır'}</div>
+    <div style="font-size:12px;color:var(--text2);word-break:break-word;margin-bottom:14px">${ksSunEsc(ad)} · ${(blob.size / 1048576).toFixed(1).replace('.', ',')} MB</div>
+    <div style="display:grid;grid-template-columns:${paylas ? '1fr 1fr' : '1fr'};gap:10px">
+      ${paylas ? '<button type="button" data-s class="kss-bt">↗ Paylaş</button>' : ''}<button type="button" data-d class="kss-bt p">↓ İndir</button></div></div>`;
+  document.body.appendChild(o);
+  const kapat = () => o.remove();
+  o.querySelector('[data-x]').onclick = kapat; o.addEventListener('click', e => { if (e.target === o) kapat(); });
+  const s = o.querySelector('[data-s]');
+  if (s) s.onclick = () => navigator.share({files: [file], title: ad}).then(kapat).catch(e => { if (e && e.name !== 'AbortError') toast('Paylaşılamadı; İndir seçeneğini deneyin'); });
+  o.querySelector('[data-d]').onclick = () => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = ad; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast('Dosya indirildi'); };
+}
+async function ksSunCikti(tur) {
+  if (ksSun.busy) return; const M = ksSun.model; if (!M) return;
+  ksSun.busy = true; const b = ksSunBusy(tur === 'pdf' ? 'PDF hazırlanıyor…' : 'PowerPoint hazırlanıyor…');
+  try {
+    if (!ksSun.blobs[tur]) ksSun.blobs[tur] = tur === 'pdf' ? await ksSunPdfBlob(M, (n, t) => b.set('PDF hazırlanıyor… ' + n + ' / ' + t)) : await ksSunPptxBlob(M);
+    b.kapat();
+    const ad = M.ad + (tur === 'pdf' ? '.pdf' : '.pptx'), mime = tur === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    ksSunDosya(ksSun.blobs[tur], ad, mime, tur);
+  } catch (e) {
+    console.warn('Sunum çıktısı', e);
+    toast(e && e.message === 'lib' ? 'Gerekli kütüphane yüklenemedi; internet bağlantınızı kontrol edip tekrar deneyin' : 'Dosya hazırlanamadı: ' + (e && e.message ? e.message : 'beklenmeyen hata'));
+  } finally { ksSun.busy = false; b.kapat(); }
+}
+
 function ksRenderKiyas(liste) {
   const body = document.getElementById('ks-kiyas-body'); if (!body) return;
   ksKTemizle();
@@ -20057,6 +20660,7 @@ function ksRenderKiyas(liste) {
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
       <button type="button" onclick="ksKRaporaToggle()" style="min-height:46px;border:1px solid var(--acc);border-radius:10px;background:${ksKRapora ? '#E8F1FB' : '#fff'};color:var(--acc-tx);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">${ksKRapora ? '✓ Rapora eklendi' : 'Rapora Ekle'}</button>
       <button type="button" onclick="ksKPdfSec()" style="min-height:46px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:var(--acc-fg);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">PDF İndir / Paylaş</button></div>
+    <button type="button" onclick="ksSunAc()" style="min-height:46px;border:1px solid var(--acc);border-radius:10px;background:var(--surface);color:var(--acc-tx);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">Sunum Raporu · PowerPoint / PDF</button>
     <div style="font-size:11px;color:var(--text2)">Dağılımlar seçili dönem, fabrika ve olay türü filtresine göre hesaplanır. Yıllık Kıyas yalnız fabrika filtresini kullanır.</div></div>`;
   ksKKuyruk.forEach(([id, cfg]) => ksMakeChart(id, cfg));
 }
