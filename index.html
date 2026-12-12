@@ -17349,6 +17349,23 @@ function kazaCalisanToplam(yil, fab) {
   return Object.entries(m).filter(([k]) => !yil || k.startsWith(yil + '-')).reduce((t, [, v]) => t + (parseInt(v) || 0), 0);
 }
 
+// Sıklık Hızı paydası, dönem bazlı (kümülatif): dönemdeki ayların aylık çalışan toplamı.
+// Dönemde hiç aylık çalışan girilmemişse ortalama çalışan sayısı × dönemde geçen ay sayısı kullanılır.
+function kazaCalisanDonem(period, fab) {
+  period = String(period || 'ytd');
+  const m = kazaAylikMap(fab, 'calisanAylik'), now = new Date();
+  const b = period === 'tumu' ? {start: null, end: null} : (typeof ksPeriodBounds === 'function' ? ksPeriodBounds(period) : {start: null, end: null});
+  // ay, ilk günü dönem içindeyse sayılır (içinde bulunulan ay dahil; son 12 ay = 12 ay)
+  const ic = (y, a) => { const d = new Date(y, a - 1, 1); return (!b.start || d >= b.start) && (!b.end || d <= b.end); };
+  const top = Object.entries(m).reduce((t, [k, v]) => { const x = String(k).match(/^(\d{4})-(\d{2})$/); return x && ic(+x[1], +x[2]) ? t + (parseInt(v) || 0) : t; }, 0);
+  if (top > 0) return {n: top, kaynak: 'aylik'};
+  const ort = parseInt(kazaAyar && kazaAyar.calisan) || 0;
+  if (!ort || !b.start) return {n: 0, kaynak: ''};
+  let ay = 0; const son = b.end && b.end < now ? b.end : now;
+  for (let d = new Date(b.start.getFullYear(), b.start.getMonth(), 1); d <= son; d.setMonth(d.getMonth() + 1)) if (ic(d.getFullYear(), d.getMonth() + 1)) ay++;
+  return ay > 0 ? {n: ort * ay, kaynak: 'ort', ay} : {n: 0, kaynak: ''};
+}
+
 // Oran hesabının paydası — önce seçili yılın aylık girişleri, sonra yıllık, sonra çalışan sayısı
 function kazaCalismaSaati(yil) {
   yil = yil || document.getElementById('kaza-f-yil')?.value || '';
@@ -17396,8 +17413,8 @@ function kazaCalismaSaatiDonem(period){
     const total=Object.entries(aylik).reduce((sum,[key,val])=>{
       const m=String(key).match(/^(\d{4})-(\d{2})$/);
       if(!m)return sum;
-      const d=new Date(Number(m[1]),Number(m[2])-1,15,12,0,0);
-      return d>=start&&d<=end ? sum+(parseInt(val)||0) : sum;
+      const d=new Date(Number(m[1]),Number(m[2])-1,15,12,0,0),d1=new Date(Number(m[1]),Number(m[2])-1,1);
+      return d1>=start&&d1<=end ? sum+(parseInt(val)||0) : sum;   // ayın ilk günü dönem içindeyse (içinde bulunulan ay dahil)
     },0);
     if(total>0)return total;
   }
@@ -17439,7 +17456,7 @@ function kazaOranMetrikleri(liste,period){
     agirlik:saat>0?kayipGun*1000000/saat:NaN,
     ltifr:saat>0?lostTimeCases*1000000/saat:NaN,
     trifr:saat>0?trifrCases*1000000/saat:NaN,
-    siklikHizi:(()=>{const y=/^year:\d{4}$/.test(String(period||''))?String(period).slice(5):(/^\d{4}$/.test(String(period||''))?String(period):'');const c=kazaCalisanToplam(y);return c>0?kazaSay/c:NaN;})()
+    ...(()=>{const p=/^\d{4}$/.test(String(period||''))?'year:'+period:(period||'ytd');const c=kazaCalisanDonem(p);return {calisanTop:c.n,calisanKaynak:c.kaynak,calisanAy:c.ay||0,siklikHizi:c.n>0?kazaSay/c.n:NaN};})()
   };
 }
 
@@ -19638,7 +19655,7 @@ function ksKYilSatirlari(fab) {
     const g = gecmis[y];
     if ((it.length && !(g && g.manuel)) || !g) {
       const kayip = it.reduce((t, k) => t + (parseInt(k.kayip) || 0), 0);
-      const saat = kazaCalismaSaati(y), cal = kazaCalisanToplam(y, fab === 'tumu' ? '' : fab);
+      const saat = kazaCalismaSaati(y), cal = kazaCalisanDonem('year:' + y, fab === 'tumu' ? '' : fab).n;
       return {y, kaynak: 'kayit', kaza: it.length, kayip, siklik: saat > 0 ? it.length * 1e6 / saat : NaN, agirlik: saat > 0 ? kayip * 1e6 / saat : NaN, hiz: cal > 0 ? it.length / cal : NaN};
     }
     const saat = g.saat || 0, cal = g.calisan || 0;
@@ -19879,7 +19896,7 @@ function ksKRaporSecili(liste, period, fab, no) {
     const m = kazaOranMetrikleri(liste, period);
     sec.push(ksReportSection(no(), 'Dönem Göstergeleri', ksPeriodLabel(period) + ' dönemi için güncel oran göstergeleri.',
       ksReportTable(['Kaza', 'Kayıp gün', 'Çalışma saati', 'Kaza Sıklık', 'Kaza Ağırlık', 'Sıklık Hızı'], [[m.kazaSay, m.kayipGun, m.saat ? m.saat.toLocaleString('tr-TR') : '—', fmt(m.siklik), fmt(m.agirlik), fmt4(m.siklikHizi)]]),
-      'Kaza Sıklık = kaza × 1.000.000 / çalışma saati · Kaza Ağırlık = kayıp gün × 1.000.000 / çalışma saati · Sıklık Hızı = kaza / Σ aylık çalışan.'));
+      'Kaza Sıklık = kaza × 1.000.000 / çalışma saati · Kaza Ağırlık = kayıp gün × 1.000.000 / çalışma saati · Sıklık Hızı = kaza / Σ aylık çalışan.' + (m.calisanKaynak === 'ort' ? ' Dönemde aylık çalışan sayısı girilmediği için Σ aylık çalışan, ortalama çalışan sayısı × ' + m.calisanAy + ' ay olarak alınmıştır.' : '')));
   }
   const yg = KS_K_YGRAF.filter(g => on('y:' + g[0]));
   if (on('tablo') && satir.length) {
@@ -19970,7 +19987,7 @@ function ksRenderKiyas(liste) {
   const tile = (l, v, a, ek) => `<div style="padding:10px 6px;border-radius:10px;background:var(--surface);border:1px solid var(--line);text-align:center;${ek || ''}"><div style="font-size:10.5px;color:var(--text2)">${l}</div><div style="font-size:19px;font-weight:700;color:var(--text)">${v}</div><div style="font-size:9.5px;color:var(--text2)">${a}</div></div>`;
   const kpi = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
     ${tile('Toplam Kaza', m.kazaSay, 'iş kazası')}${tile('Kayıp Gün', m.kayipGun, 'gün')}${tile('Çalışma Saati', m.saat ? m.saat.toLocaleString('tr-TR') : '—', 'saat')}
-    ${tile('Kaza Sıklık', fmt(m.siklik), 'kaza / milyon saat')}${tile('Kaza Ağırlık', fmt(m.agirlik), 'gün / milyon saat')}${tile('Sıklık Hızı', fmt4(m.siklikHizi), 'kaza / Σ çalışan')}</div>`;
+    ${tile('Kaza Sıklık', fmt(m.siklik), 'kaza / milyon saat')}${tile('Kaza Ağırlık', fmt(m.agirlik), 'gün / milyon saat')}${tile('Sıklık Hızı', fmt4(m.siklikHizi), m.calisanKaynak === 'ort' ? 'kaza / (ort. çalışan × ' + m.calisanAy + ' ay)' : 'kaza / Σ aylık çalışan')}</div>`;
 
   // Yıllık kıyas (dönem filtresinden bağımsız, yalnız fabrika filtresi)
   const satir = ksKYilSatirlari(fab);
