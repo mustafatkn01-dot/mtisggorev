@@ -7873,24 +7873,26 @@ function cMutfak(){deriveAreas();const k=N(P.m_K),gerek=P.m_Yer!=='Müstakil yem
 /* ---------- 7. LPG ---------- */
 const E9=[[1250,0,3],[2700,3,6],[4500,6,12],[Infinity,8,15]];
 const E10=[[0.4999,3,3,0],[3.0,3,3,1],[10,5,7.5,1],[50,7.5,10,1],[120,10,15,1.5],[250,15,23,null],[600,15,38,null],[1200,15,61,null],[5000,15,91,null],[Infinity,15,122,null]];
-function cLpg(){const tur=P.l_T,tank=tur==='Tank',kg=N(P.l_kg),hac=N(P.l_V),d=N(P.l_M);let req=null,reqC=null,row9=null,row10=null,f=1;
- if(!tank&&kg!=null)row9=E9.find(r=>kg<=r[0]);
+function cLpg(){const TT=Array.isArray(P.l_T)?P.l_T:(P.l_T?[P.l_T]:[]),tank=TT.includes('Tank'),tup=TT.includes('Tüp'),kg=N(P.l_kg),hac=N(P.l_V);let req=null,reqC=null,reqP=null,row9=null,row10=null,f=1;
+ if(tup&&kg!=null)row9=E9.find(r=>kg<=r[0]);
  if(tank&&hac!=null)row10=E10.find(r=>hac<=r[0]);
  if(tank&&P.l_Yy!=='Yeraltı'){f=P.l_Dv==='Evet'?(P.l_Yl==='Evet'?1/3:2/3):1}
- req=tank?(row10?(P.l_Yy==='Yeraltı'?row10[1]:row10[2])*f:null):(row9?row9[1]:null);reqC=!tank&&row9?row9[2]:null;
- const sp=[S('l_T','LPG depolama türü','Tüp veya dökme tank',()=>true,'BYY Ek-10, Ek-11','','',['Tüp','Tank'])];
- if(!tank){sp.push(S('l_kg','Toplam LPG miktarı','Tüp depolama miktarı','gt0','BYY Ek-10','LPG tüp depolama miktarı, emniyet mesafesinin belirlenmesi için belirtilmelidir.','kg'),
-  S('l_M','Bina, bina grubu ve komşu arsa sınırına mesafe',req!=null?`En az ${fm(req,0)} m`:'Ek-10 tablosuna göre',req!=null?`ge:${req}`:()=>false,'BYY Ek-10','LPG tüpleri ile binalar ve komşu arsa sınırı arasında Ek-10 tablosundaki asgari emniyet uzaklığı bulunmalıdır.','m'),
+ req=tank&&row10?(P.l_Yy==='Yeraltı'?row10[1]:row10[2])*f:null;reqP=tup&&row9?row9[1]:null;reqC=tup&&row9?row9[2]:null;
+ /* yalnız tüp varsa mesafe l_M'de; tank ile birlikte ise tüp deposu mesafesi ayrı satırda (l_Mp) */ const kM=tank?'l_Mp':'l_M';
+ const sp=[S('l_T','LPG depolama türü','Tüp, dökme tank veya ikisi',()=>true,'BYY Ek-10, Ek-11','','',['Tüp','Tank'])];
+ if(tup){sp.push(S('l_kg','Toplam LPG miktarı','Tüp depolama miktarı','gt0','BYY Ek-10','LPG tüp depolama miktarı, emniyet mesafesinin belirlenmesi için belirtilmelidir.','kg'),
+  S(kM,tank?'Tüp deposunun bina, bina grubu ve komşu arsa sınırına mesafesi':'Bina, bina grubu ve komşu arsa sınırına mesafe',reqP!=null?`En az ${fm(reqP,0)} m`:'Ek-10 tablosuna göre',reqP!=null?`ge:${reqP}`:()=>false,'BYY Ek-10','LPG tüpleri ile binalar ve komşu arsa sınırı arasında Ek-10 tablosundaki asgari emniyet uzaklığı bulunmalıdır.','m'),
   S('l_Mc','Cadde, okul, cami, hastane ve kamuya açık yerlere mesafe',reqC!=null?`En az ${fm(reqC,0)} m`:'Ek-10 tablosuna göre',reqC!=null?`ge:${reqC}`:()=>false,'BYY Ek-10','Cadde, kaldırım, okul, cami, hastane ve kamuya açık yerlere Ek-10 tablosundaki asgari uzaklık sağlanmalıdır.','m'),
   S('l_Ay','LPG ve ticari propan tüpleri','Birbiriyle karışmayacak şekilde depolanmalı','ev','BYY LPG dağıtım depoları hükmü','LPG ve ticari propan tüpleri birbiriyle karışmayacak şekilde depolanmalıdır.'))}
- else{sp.push(S('l_Yy','Tank yeri','Yeraltı veya yerüstü',()=>true,'BYY Ek-11','','',['Yeraltı','Yerüstü']),
+ if(tank){sp.push(S('l_Yy','Tank yeri','Yeraltı veya yerüstü',()=>true,'BYY Ek-11','','',['Yeraltı','Yerüstü']),
   S('l_V','Beher tankın su hacmi','Emniyet mesafesi tank hacmine göre','gt0','BYY Ek-11','Tankın su hacmi, emniyet mesafesinin belirlenmesi için belirtilmelidir.','m³'),
   S('l_n','Tank sayısı','Tanklar arası mesafe yalnız 2 ve üzeri tankta aranır','gt0','BYY Ek-11','Tank sayısı, tanklar arası mesafenin aranıp aranmayacağını belirler.','adet'),
   S('l_Dv','Tank sahasında 4 saat dayanıklı duvar var mı?','En az 1,5 m yüksek, 4 saat dayanıklı duvar mesafeyi 1/3 oranında azaltır (yalnız yerüstü tank)',()=>true,'BYY Ek-11 Not c','','',EH),
   S('l_Yl','Tank alt yüzeyi 2 saat yalıtımlı mı?','Duvara ilave 2 saat yalıtım, duvarla azaltılmış mesafeyi ayrıca yarıya indirir (yalnız yerüstü tank)',()=>true,'BYY Ek-11 Not ç','','',EH),
   S('l_M','Bina ve komşu sınırına mesafe',req!=null?`En az ${fm(req,1)} m`:'Ek-11 tablosuna göre',req!=null?`ge:${req}`:()=>false,'BYY Ek-11','Tank ile bina ve komşu sınırı arasında Ek-11 tablosundaki asgari emniyet uzaklığı bulunmalıdır.','m'),
 ...(N(P.l_n)>1?[  S('l_Tt','Tanklar arası mesafe',row10?(row10[3]!=null?`En az ${fm(row10[3],1)} m`:'Komşu tank çapları toplamının 1/4\'ü'):'Ek-11 tablosuna göre',row10&&row10[3]!=null?`ge:${row10[3]}`:'gt0','BYY Ek-11','Tanklar arasında Ek-11 tablosundaki asgari uzaklık bulunmalıdır.','m')]:[]))}
- return{id:'lpg',t:'LPG',gate:'g_lpg',sum:tur?(tank?`Tank${P.l_Yy?' · '+P.l_Yy:''}`:'Tüp'):'Depolama türü belirtilmemiştir',parts:[{h:'',sp,top:req!=null?`<div class="res">${kp(fm(req,1)+' m','Bina / komşu sınırı asgari','big')+kp(reqC!=null?fm(reqC,0)+' m':'—','Kamuya açık yerler')+kp(tank&&f<1?'×'+fm(f,2):'—','Duvar / yalıtım katsayısı')+kp(tank?'Ek-11':'Ek-10','Dayanak tablosu')}</div>`:''}],dy:'BYY Ek-10 (tüp, bina dışında) ve Ek-11 (dökme tank) asgari emniyet uzaklıkları. Tüp dağıtım depolarında en çok 10 000 kg, arsa sınırına uzaklık okul ve cami gibi yerlerde 25 m, diğer binalarda 15 m. Mesafeler tank dış cidarından ölçülür.'}}
+ const kpT=req!=null||reqP!=null?`<div class="res">${req!=null?kp(fm(req,1)+' m',tup?'Tank: bina / komşu sınırı':'Bina / komşu sınırı asgari','big'):''}${reqP!=null?kp(fm(reqP,0)+' m',tank?'Tüp deposu: bina / sınır':'Bina / komşu sınırı asgari',tank?'':'big'):''}${tup?kp(reqC!=null?fm(reqC,0)+' m':'—','Kamuya açık yerler'):''}${tank?kp(f<1?'×'+fm(f,2):'—','Duvar / yalıtım katsayısı'):''}${kp([tank?'Ek-11':'',tup?'Ek-10':''].filter(Boolean).join(' + '),'Dayanak tablosu')}</div>`:'';
+ return{id:'lpg',t:'LPG',gate:'g_lpg',sum:TT.length?[tank?`Tank${P.l_Yy?' · '+P.l_Yy:''}`:'',tup?'Tüp':''].filter(Boolean).join(' + '):'Depolama türü belirtilmemiştir',parts:[{h:'',sp,top:kpT}],dy:'BYY Ek-10 (tüp, bina dışında) ve Ek-11 (dökme tank) asgari emniyet uzaklıkları. Tüp dağıtım depolarında en çok 10 000 kg, arsa sınırına uzaklık okul ve cami gibi yerlerde 25 m, diğer binalarda 15 m. Mesafeler tank dış cidarından ölçülür.'}}
 
 const KT=[['K80 (K 5,6) – ½″ · 12,7 mm'],['K115 (K 8,0) – 17/32″ · 13,5 mm'],['K160 (K 11,2) – 5/8″ · 15,9 mm'],['K200 (K 14,0) – 0,64″ · 16,3 mm'],['K240 (K 16,8) – 0,70″ · 17,8 mm'],['K320 (K 22,4) – 0,74″ · 18,8 mm'],['K360 (K 25,2) – 0,80″ · 20,3 mm']].map(x=>x[0]),kv=v=>{const m=/^K(\d+)/.exec(v||'');return m?+m[1]:0};
 const DRC=['57 °C – turuncu','68 °C – kırmızı','79 °C – sarı','93 °C – yeşil','141 °C – mavi'],dv=v=>{const m=/^(\d+)/.exec(v||'');return m?+m[1]:0};
@@ -9462,7 +9464,7 @@ var KAPG=[
   {id:'ges',n:'Güneş enerjisi (GES)',f:[{k:'ge_Yer',l:'Sistem konumu',t:'m',o:GE_YER},{k:'ge_A',l:'Panel alanı',t:'n',u:'m²',s:'panel'},{k:'ge_Sk',l:'Saçak kotu',t:'n',u:'m',s:'saçak'},{k:'ge_Ev',l:'Evirici yeri',t:'m',o:['Çatıda, dizilerin yanında','Bina içinde evirici odası','Bina dışında / ayrı alan'],s:'evirici'},{k:'ge_Bt',l:'Batarya depolama',t:'d',o:['Yok','Var'],s:'batarya'}]}]},
  {g:'Isıtma, yakıt ve mutfak',i:[
   {id:'kazan',n:'Kazan dairesi',f:[{k:'k_Yk',l:'Yakıt türü',t:'m',o:['Doğalgaz','Sıvı yakıt','LPG','Katı yakıt','Elektrik']},{k:'k_kw',l:'Isıl kapasite',t:'n',u:'kW'},{k:'k_al',l:'Döşeme alanı',t:'n',u:'m²'}]},
-  {id:'lpg',n:'LPG',f:[{k:'l_T',l:'Depolama türü',t:'d',o:['Tüp','Tank']},{k:'l_kg',l:'Toplam LPG miktarı',t:'n',u:'kg',w:()=>P.l_T==='Tüp'},{k:'l_Yy',l:'Tank yeri',t:'d',o:['Yeraltı','Yerüstü'],w:()=>P.l_T==='Tank'},{k:'l_V',l:'Beher tankın su hacmi',t:'n',u:'m³',w:()=>P.l_T==='Tank'},{k:'l_n',l:'Tank sayısı',t:'n',u:'adet',s:'tank',w:()=>P.l_T==='Tank'}]},
+  {id:'lpg',n:'LPG',f:[{k:'l_T',l:'Depolama türü',t:'m',o:['Tüp','Tank']},{k:'l_kg',l:'Toplam tüp LPG miktarı',t:'n',u:'kg',w:()=>gArr(P.l_T).includes('Tüp')},{k:'l_Yy',l:'Tank yeri',t:'d',o:['Yeraltı','Yerüstü'],w:()=>gArr(P.l_T).includes('Tank')},{k:'l_V',l:'Beher tankın su hacmi',t:'n',u:'m³',w:()=>gArr(P.l_T).includes('Tank')},{k:'l_n',l:'Tank sayısı',t:'n',u:'adet',s:'tank',w:()=>gArr(P.l_T).includes('Tank')}]},
   {id:'mutfak',n:'Mutfak / yemekhane',f:[{k:'m_Yer',l:'Mutfak yeri',t:'d',o:['Müstakil yemekhane','Alışveriş merkezi / yüksek bina içi','Yemek fabrikası']},{k:'m_K',l:'Hizmet verilen kişi',t:'n',u:'kişi'},{k:'m_Yk',l:'Yakıt',t:'m',o:['Doğalgaz','LPG','Elektrik']},{k:'m_Bd',l:'Mutfak bodrumda mı',t:'d',o:EH,s:'bodrumda'}]}]},
  {g:'Depolama ve tehlikeli madde',i:[
   {id:'depo',n:'Kolay yanıcı malzeme deposu',f:[{k:'d_A',l:'Depo alanı',t:'n',u:'m²'},{k:'d_H',l:'Tavan yüksekliği',t:'n',u:'m',s:'tavan'},{k:'d_I',l:'En yüksek istif',t:'n',u:'m',s:'istif'},{k:'ozth',g:1,l:'Özel alanın tehlike sınıfı',t:'d',o:TL,s:'sınıf',w:()=>!kapHas('kim')}]},
